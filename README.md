@@ -1,2 +1,2 @@
 # LIFECOURSE-screen
-Data analysis scripts to accompany "A comparative, sex-specific analysis of different screen uses on depressive symptoms and conduct problems in Icelandic adolescents"
+Data analysis scripts to accompany "Sex-specific relationships between adolescent digital media activities and mental health outcomes", Erin Haskell, Heiddis Valdimarsdottir, Bryndis Bjork Asgeirsdottir, Candice Odgers, John Allegrantea, Inga Dora Sigfusdottir, & Thorhildur Halldorsdottir. 
