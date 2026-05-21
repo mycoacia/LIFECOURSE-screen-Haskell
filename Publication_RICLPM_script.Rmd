@@ -1,0 +1,397 @@
+---
+title: "Publication R RICLPM Script"
+author: "Erin Haskell"
+date: "2026-05-26"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+This script accompanies the paper: 
+**Sex-specific relationships between adolescent digital media activities and mental health outcomes**
+
+Erin Haskell, Heiddis Valdimarsdottir, Bryndis Bjork Asgeirsdottir, Candice Odgers, John Allegrantea, Inga Dora Sigfusdottir, & Thorhildur Halldorsdottir. 
+
+Within this script are examples of the:
+
+1) CFA model for generating latent scores for outcomes (in this example depressive symptoms) for use in downstream analysis
+2) Defining RI-CLPM structure and running across screen types
+3) Example plot for CL pathways 
+
+## Load libraries
+```{r import libraries, echo=TRUE, messsage=FALSE, warning=FALSE}
+
+suppressPackageStartupMessages({
+  library(lavaan) #for running CFA and lavaan RICLPM
+  library(dplyr) #data manipulation
+  })
+
+library(conflicted) #identifying function conflicts
+
+# For plotting CL paths
+library(ggplot2) #plotting
+library(tidyr) 
+library(ggpubr) #ggsave function
+library(stringr) #extracting strings from variable names
+```
+
+### Version information
+```{r VERSION_INFORMATION, echo = FALSE}
+# Version information for R and packages
+sessionInfo()
+```
+
+
+## 1. Pre-calculate measurement items - depression factor scores from latent variables. 
+This model structure was selected based on the measurement invariance testing (detailed in Supplemental Methods). 
+
+ + Following tutorial in: 
+Troncoso, P. and Treanor, M. (2023) Available at: https://doi.org/10.1016/j.mex.2022.101940.
+```{r depression factor scores using metric invar model , warning=FALSE}
+metric.v1.dep <-
+'
+#Depression factor loadings defined - observed variables at each wave (T1=2017, T2=2018, T3=2019)
+  dep_17 =~ dep1f*dep_1_2017 + dep2f*dep_2_2017 + dep3f*dep_3_2017 + dep4f*dep_4_2017 + dep5f*dep_5_2017 + dep6f*dep_6_2017 + dep7f*dep_7_2017 + dep8f*dep_8_2017 + dep9f*dep_9_2017
+  dep_18 =~ dep1f*dep_1_2018 + dep2f*dep_2_2018 + dep3f*dep_3_2018 + dep4f*dep_4_2018 + dep5f*dep_5_2018 + dep6f*dep_6_2018 + dep7f*dep_7_2018 + dep8f*dep_8_2018 + dep9f*dep_9_2018
+  dep_19 =~ dep1f*dep_1_2019 + dep2f*dep_2_2019 + dep3f*dep_3_2019 + dep4f*dep_4_2019 + dep5f*dep_5_2019 + dep6f*dep_6_2019 + dep7f*dep_7_2019 + dep8f*dep_8_2019 + dep9f*dep_9_2019
+  
+  #Covariances
+  #Depression variance constrained to 1
+  dep_17 ~~ 1*dep_17 
+  dep_18 ~~ 1*dep_18
+  dep_19 ~~ 1*dep_19
+  
+  # item 1 all time points
+  dep_1_2017 ~~ dep1cov*dep_1_2018
+  dep_1_2017 ~~ dep1cov*dep_1_2019
+  dep_1_2018 ~~ dep1cov*dep_1_2019
+  
+  # item 2 all time points
+  dep_2_2017 ~~ dep2cov*dep_2_2018
+  dep_2_2017 ~~ dep2cov*dep_2_2019
+  dep_2_2018 ~~ dep2cov*dep_2_2019
+  
+  # item 3 all time points
+  dep_3_2017 ~~ dep3cov*dep_3_2018
+  dep_3_2017 ~~ dep3cov*dep_3_2019
+  dep_3_2018 ~~ dep3cov*dep_3_2019
+  
+  # item 4 all time points
+  dep_4_2017 ~~ dep4cov*dep_4_2018
+  dep_4_2017 ~~ dep4cov*dep_4_2019
+  dep_4_2018 ~~ dep4cov*dep_4_2019
+  
+  # item 5 all time points
+  dep_5_2017 ~~ dep5cov*dep_5_2018
+  dep_5_2017 ~~ dep5cov*dep_5_2019
+  dep_5_2018 ~~ dep5cov*dep_5_2019
+  
+  # item 6
+  dep_6_2017 ~~ dep6cov*dep_6_2018
+  dep_6_2017 ~~ dep6cov*dep_6_2019
+  dep_6_2018 ~~ dep6cov*dep_6_2019
+  
+  # item 7
+  dep_7_2017 ~~ dep7cov*dep_7_2018
+  dep_7_2017 ~~ dep7cov*dep_7_2019
+  dep_7_2018 ~~ dep7cov*dep_7_2019
+  
+  #item 8
+  dep_8_2017 ~~ dep8cov*dep_8_2018
+  dep_8_2017 ~~ dep8cov*dep_8_2019
+  dep_8_2018 ~~ dep8cov*dep_8_2019
+  
+  #item 9
+  dep_9_2017 ~~ dep9cov*dep_9_2018
+  dep_9_2017 ~~ dep9cov*dep_9_2019
+  dep_9_2018 ~~ dep9cov*dep_9_2019
+  '
+
+# Run the model, ordinal variable (Likert scale) specifications 
+metric.fit.dep <- cfa(metric.v1.dep, 
+                      data=LC_data, 
+                      estimator="WLSMV", #for ordinal variables
+                      se="robust", 
+                      mimic = "mplus",
+                      parameterization = "theta",
+                      missing="pairwise", 
+                      ordered=TRUE, #for ordinal variables
+                      std.lv=FALSE)
+
+# Compute estimated values for the latent vars/factor scores
+dep_scores_metric <- lavPredict(metric.fit.dep)
+
+# Store predicted scores in their own variable for analysis, 1, 2, 3 for each wave
+LC_data$dep_score_17 <- dep_scores_metric[,1]
+LC_data$dep_score_18 <- dep_scores_metric[,2]
+LC_data$dep_score_19 <- dep_scores_metric[,3]
+
+
+```
+
+## 2. Define and run the RI-CLPM using the generated factor scores. 
+Model structure defined by previous work and publicly available scripts from:\ 
+
++ Mund, M. and Nestler, S. (2019) Available at: https://doi.org/10.1016/j.alcr.2018.10.002.
+
++ Mund, M., Johnson, M.D. and Nestler, S. (2021) Available at: https://doi.org/10.3389/fpsyg.2021.666928.
+
++ Orben, A. et al. (2022) Available at: https://doi.org/10.1038/s41467-022-29296-3.  
+
+
+Here we will define a generic structure for the depressive symptom outcome, and cycle through the different screen uses (social media, video gaming and video watching). 
+
+Models are run with a sex-grouping in this case, and this is an example of a fully-free model, where each autoregressive and cross-lagged pathway are estimated individually for each year pairing, and not fixed to be equal. Note that the models presented in the paper largely had some pathways fixed, based on AIC model selection, so are not directly comparable.
+
+This will also save the output of each model using saveRDS.
+```{r RICLPM definition, warning=FALSE}
+############################################
+# All screen types and depression
+############################################
+
+# Define your base RI-CLPM model (using generic "screen" variable names)
+riclpm_screen_model <- '
+  # random intercept factors - across waves
+  ri_dep =~ 1*dep_score_17 + 1*dep_score_18 + 1*dep_score_19 #these are what we defined in step 1.
+  ri_screen =~ 1*screen_2017 + 1*screen_2018 + 1*screen_2019
+  
+  #Phantom latent variables - within-person for each wave
+  wdep_17 =~ 1*dep_score_17; wdep_18 =~ 1*dep_score_18; wdep_19 =~ 1*dep_score_19
+  wscreen_17 =~ 1*screen_2017; wscreen_18 =~ 1*screen_2018; wscreen_19 =~ 1*screen_2019
+  
+  #Confounder items - stable scores, regressed on each year
+  dep_score_17 + dep_score_18 + dep_score_19 ~ house_binary + parsup_stable + lang_stable #not fixing (otherwise same weighting over time)
+  screen_2017 + screen_2018 + screen_2019 ~ house_binary + parsup_stable + lang_stable
+  
+  #Define autoregressive pathways (within-construct across time)
+  wdep_18 ~ c(ard1m,ard1f)*wdep_17
+  wdep_19 ~ c(ard2m,ard2f)*wdep_18
+
+  wscreen_18 ~ c(ars1m,ars1f)*wscreen_17 
+  wscreen_19 ~ c(ars2m,ars2f)*wscreen_18 
+  
+  # Define cross lagged pathways (cross-construct across time)
+  wdep_18 ~ c(cls1m, cls1f)*wscreen_17
+  wdep_19 ~ c(cls2m, cls2f)*wscreen_18
+  
+  wscreen_18 ~ c(cld1m,cld1f)*wdep_17
+  wscreen_19 ~ c(cld2m,cld2f)*wdep_18
+  
+  # Constraints (following tutorial)
+  
+  # 1. Set error variances to 0 for OBSERVED variables
+  dep_score_17 ~~ 0*dep_score_17
+  dep_score_18 ~~ 0*dep_score_18
+  dep_score_19 ~~ 0*dep_score_19
+  screen_2017 ~~ 0*screen_2017
+  screen_2018 ~~ 0*screen_2018 
+  screen_2019 ~~ 0*screen_2019
+  
+  # 2. Let lavaan estimate the variance of the latent variables
+  # estimate the (residual) variance of the within-person centered (latent) variables (constrained residual variances over time)
+  wdep_17 ~~ c(vard1m, vard1f)*wdep_17
+  wdep_18 ~~ c(vard2m, vard2f)*wdep_18
+  wdep_19 ~~ c(vard3m, vard3f)*wdep_19
+  wscreen_17 ~~ c(vars1m, vars1f)*wscreen_17
+  wscreen_18 ~~ c(vars2m, vars2f)*wscreen_18 
+  wscreen_19 ~~ c(vars3m, vars3f)*wscreen_19
+  
+  # 3. We also want estimates of the intercept factor variances and an estimate of their covariance
+  ri_dep ~~ c(covrim, covrif)*ri_screen
+  ri_dep ~~ c(varridm, varridf)*ri_dep
+  ri_screen ~~ c(varrism, varrisf)*ri_screen
+  
+  # 4. We have to define that the covariance between the intercepts and the latents of the first time point are zero
+  wdep_17 ~~ 0*ri_dep
+  wscreen_17 ~~ 0*ri_dep
+  wdep_17 ~~ 0*ri_screen
+  wscreen_17 ~~ 0*ri_screen
+  
+  # 5. Finally, we estimate the covariance between the latents of x and y of the first time point, the second time-point and so on. note that for the second to third time point the correlation is constrained to the same value
+  wdep_17 ~~ c(cov1m, cov1f)*wscreen_17
+  # estimate the covariances between the residuals of the within-person centered variables (the innovations; constrained covariances over time)
+  wdep_18 ~~ c(e1m, e1f)*wscreen_18
+  wdep_19 ~~ c(e1m, e1f)*wscreen_19
+  
+  # The model also contains a mean structure and we have to define some constraints for this part of the model. the assumption is that we only want estimates of the mean of the intercept factors. all other means are defined to be zero:
+  #observed variables
+  dep_score_17 ~ 0*1
+  dep_score_18 ~ 0*1
+  dep_score_19 ~ 0*1
+  screen_2017 ~ 0*1
+  screen_2018 ~ 0*1
+  screen_2019 ~ 0*1
+
+  #within person variables (latent)
+  wdep_17 ~ 0*1 
+  wdep_18 ~ 0*1
+  wdep_19 ~ 0*1
+  wscreen_17 ~ 0*1
+  wscreen_18 ~ 0*1
+  wscreen_19 ~ 0*1
+  
+  ri_dep ~ 1
+  ri_screen ~ 1
+
+  ## define correlations
+  corim := covrim / (sqrt(varridm) * sqrt(varrism))
+  corif := covrif / (sqrt(varridf) * sqrt(varrisf))
+  cor1m := cov1m / (sqrt(vard1m) * sqrt(vars1m))
+  cor1f := cov1f / (sqrt(vard1f) * sqrt(vars1f))
+  cort2m := e1m / (sqrt(vard2m) * sqrt(vars2m))
+  cort2f := e1f / (sqrt(vard2f) * sqrt(vars2f))
+  cort3m := e1m / (sqrt(vard3m) * sqrt(vars3m))
+  cort3f := e1f / (sqrt(vard3f) * sqrt(vars3f))
+
+  '
+
+# Define screen types to test
+screen_types <- c("screen_socialm", "screen_video", "screen_gaming")
+screen_labels <- c("social_media", "video", "gaming")
+
+# Set whether to fit models (like in the tutorial)
+fit_models <- 1  # Set to 0 to skip fitting
+
+if(fit_models == 1){
+  for(i in 1:length(screen_types)){
+    print(paste("Fitting model", i, ":", screen_labels[i]))
+    
+    # Create a copy of your data
+    data_temp <- LC_data
+    
+    # Rename the screen variables to generic names
+    names(data_temp) <- gsub(x = names(data_temp), 
+                            pattern = paste0(screen_types[i], "_2017"), 
+                            replacement = "screen_2017")
+    names(data_temp) <- gsub(x = names(data_temp), 
+                            pattern = paste0(screen_types[i], "_2018"), 
+                            replacement = "screen_2018") 
+    names(data_temp) <- gsub(x = names(data_temp), 
+                            pattern = paste0(screen_types[i], "_2019"), 
+                            replacement = "screen_2019")
+    
+    # Fit the model
+    fit_screen <- lavaan(riclpm_screen_model, 
+                        data = data_temp, 
+                        estimator = "MLR",
+                        group = "Kyn",  #sex grouping (male and female)
+                        missing = "fiml")
+    
+    # Save the model
+    saveRDS(fit_screen, file = paste0("screen_model_", screen_labels[i], ".rds"))
+    
+    # Optional: Print basic fit info
+    cat("Model", i, "fit indices:\n")
+    print(fitMeasures(fit_screen, c("chisq", "df", "pvalue", "cfi", "rmsea")))
+    cat("\n")
+  }
+} else {
+  cat("Model fitting skipped (fit_models = 0)\n")
+}
+
+# Function to easily load and summarize results
+summarize_screen_model <- function(model_name) {
+  fit <- readRDS(paste0("screen_model_", model_name, ".rds"))
+  
+  cat("=== Results for", toupper(model_name), "screen time ===\n\n")
+  
+  # Get key cross-lagged parameters
+  params <- parameterEstimates(fit, standardized = TRUE) 
+  #%>% #option to filter to cl paths only
+  #  filter(label %in% c("cls1m", "cls1f", "cls2m", "cls2f", "cld1m","cld1f", "cld2m","cld2f")) %>%
+  #  select(label, est, se, pvalue, std.all, group)
+  
+  return(params)
+}
+
+# Example usage after fitting:
+#summarize_screen_model("social_media")
+#summarize_screen_model("video") 
+#summarize_screen_model("gaming")
+
+
+# Load each model and run summary
+fit_social_media <- readRDS("screen_model_social_media.rds")
+fit_video <- readRDS("screen_model_video.rds") 
+fit_gaming <- readRDS("screen_model_gaming.rds")
+
+# Run summary on each
+#summary(fit_social_media, fit.measures = TRUE, standardized = TRUE, ci = TRUE, rsquare = TRUE)
+#summary(fit_video, fit.measures = TRUE, standardized = TRUE, ci = TRUE, rsquare = TRUE)
+#summary(fit_gaming, fit.measures = TRUE, standardized = TRUE, ci = TRUE, rsquare = TRUE)
+
+```
+
+## 3. Plot the CL paths
+```{r plot model estimates point + error bars CROSSLAGGED, warning=FALSE}
+# Extract parameters function adapted for your models
+extract_parameters <- function(model_fit){
+  estimates <- parameterEstimates(model_fit, level = 0.95) %>%
+    dplyr::filter(str_detect(label,"cl"))
+  
+  # Adapt the variable labeling for your screen time models
+  # Assuming your labels follow similar pattern (cls/cld for cross-lagged effects)
+  estimates$variable <- ifelse(startsWith(estimates$label, "cls"), "Screen Time -> Depression", 
+                         ifelse(startsWith(estimates$label, "cld"), "Depression -> Screen Time", NA))
+  
+  estimates$Sex <- ifelse(endsWith(estimates$label, "m"), "Male", "Female")
+  
+  estimates %<>% separate(rhs, c("a", "age_predictor")) %>%
+    dplyr::select(age_predictor, variable, Sex, est, ci.lower, ci.upper)
+  
+  estimates$grouping <- paste(estimates[,"variable"], estimates[,"Sex"])
+  return(estimates)
+}
+
+
+# Define your screen types and labels
+screen_types <- c("social_media", "video", "gaming")
+screen_labels <- c("Social Media", "Video", "Gaming")
+
+# Extract parameters for each model
+for(i in 1:length(screen_types)){
+  fit_screen <- readRDS(file = paste0("screen_model_", screen_types[i], ".rds"))
+  assign(paste("estimates", screen_types[i], sep="_"), extract_parameters(fit_screen))
+}
+
+# Create plots for each screen type
+for(i in 1:length(screen_types)){
+  plot <- ggplot(get(paste("estimates", screen_types[i], sep="_")), 
+                 aes(x = as.factor(age_predictor), y = est, group = grouping)) +
+    geom_hline(yintercept = 0, color = "grey") +
+    #geom_ribbon(aes(ymin = ci.lower, ymax = ci.upper), fill = "grey", alpha = 0.3) +
+    #geom_line(aes(color = Sex), size = 0.5) +
+    geom_point(aes(color = Sex), size = 2) +
+    geom_errorbar(aes(ymin = ci.lower, ymax = ci.upper), width = 0.2) +
+
+    facet_grid(Sex~variable) +
+    scale_color_manual(values = c("#B2182B", "#2166AC")) + 
+    ylim(c(-0.4, 0.45)) +
+    scale_x_discrete(breaks = c(17, 18), labels = c("13-14", "14-15")) +
+    theme(legend.position = "bottom", 
+          panel.background = element_blank(),
+          axis.line = element_line(colour = "black"),
+          strip.background = element_blank()) +
+    labs(x = "Age (predictor)", y = "Regression Coefficient", title = screen_labels[i])
+  
+  assign(paste0("plot_", screen_types[i]), plot)
+}
+
+# Combine all plots
+combined_plot <- ggarrange(plot_social_media, plot_video, plot_gaming,
+                          labels = c("A", "B", "C"),
+                          ncol = 3, nrow = 1)
+
+# Save the combined plot
+ggsave(combined_plot, file="dep_screen_riclpm_plots.pdf", 
+       width = 40, height = 20, units = "cm")
+
+# Also save individual plots if needed
+ggsave(plot_social_media, file = "social_media_riclpm.pdf", width = 15, height = 10, units = "cm")
+ggsave(plot_video, file = "video_riclpm.pdf", width = 15, height = 10, units = "cm") 
+ggsave(plot_gaming, file = "gaming_riclpm.pdf", width = 15, height = 10, units = "cm")
+
+# Display the combined plot
+print(combined_plot)
+```
+
