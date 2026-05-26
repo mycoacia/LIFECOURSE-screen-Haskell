@@ -1,0 +1,826 @@
+---
+title: "Measurement invariance testing"
+author: "Erin Haskell"
+date: "2026-05-22"
+output: html_document
+---
+This script accompanies the paper: 
+**Sex-specific relationships between adolescent digital media activities and mental health outcomes.**
+
+Erin Haskell, Heiddis Valdimarsdottir, Bryndis Bjork Asgeirsdottir, Candice Odgers, John Allegrantea, Inga Dora Sigfusdottir, & Thorhildur Halldorsdottir. 
+
+This script is testing for measurement invariance in outcome measures following the protocol (Appendix 2) in Troncoso, P. and Treanor, M. (2023) Available at: https://doi.org/10.1016/j.mex.2022.101940 and *A Tutorial in Longitudinal Measurement Invariance and Cross-lagged Panel Models Using Lavaan* available at: https://doi.org/10.15626/MP.2020.2595 (code 
+https://osf.io/hwkem/?view_only=>). The code has been adapted to work with ordinal data (WLSMV estimator).  Some explanatory text is copied verbatim.
+
+All ordinal outcome measures followed the same method, so for brevity the process is shown below only for the conduct problem outcome as this required some additional inspection and adjustments within the metric model fit.
+
+The 'Conduct problems' construct consists of a set of six items from the scale 'The OADP-CDS: A Brief Screener for Adolescent Conduct Disorder' (ordinal) 
+
+# Load necessary packages
+```{r libraries}
+suppressPackageStartupMessages({
+  library(lavaan)  #running the SEM (CFA) models
+  library(dplyr) #data manipulation
+  })
+
+library(haven)#working with spss files 
+library(knitr)
+library(patchwork) #arranging plots
+library(flextable) #creating pretty tables
+library(officer) #to export to word format
+library(ggplot2) #creating plots
+
+```
+
+# Measurement invariance testing for ordinal variables
+
+
+When testing measurement invariance, you want to:\
+
+1. Create an error structure. 
+2. Test if the same construct is being measured across time (configural). 
+3. Test if the relationships between items and constructs are consistent (metric). 
+4. Test if the scaling of responses is consistent (scalar). 
+5. Constrain the variances of each measure to equality over time (residual). 
+
+*"First, we define our error structure, which is complex. Because it takes up so many lines, we're doing this first to call it up as an object in our syntax later. This will just make our code tidier and shorter overall. Note also that we constrain our error term covariances to equality across waves. This greatly simplifies an already complex model. Note also that lavaan objects are saved as strings, not formulas: This will be relevant in the next step."*
+
+## Step 1: Define error structures for outcomes
+
+The error structure creates covariances between residuals of items across time points for the same item (e.g., outcome_1_T1 ~~ outcome_1_T2). The terms before the * are just labels. By labelling all interactions the same, you are forcing them (constraining) to be equally varying across all timepoints.
+
+
+### 1.1. Conduct problems (labelled rules) - ordinal
+```{r conduct problems error structure}
+
+errorstructure.rules <- '
+
+# item 1 all time points
+rules_1_2017 ~~ rules1cov*rules_1_2018
+rules_1_2017 ~~ rules1cov*rules_1_2019
+rules_1_2018 ~~ rules1cov*rules_1_2019
+
+# item 2 all time points
+rules_2_2017 ~~ rules2cov*rules_2_2018
+rules_2_2017 ~~ rules2cov*rules_2_2019
+rules_2_2018 ~~ rules2cov*rules_2_2019
+
+# item 3 all time points
+rules_3_2017 ~~ rules3cov*rules_3_2018
+rules_3_2017 ~~ rules3cov*rules_3_2019
+rules_3_2018 ~~ rules3cov*rules_3_2019
+
+# item 4 all time points
+rules_4_2017 ~~ rules4cov*rules_4_2018
+rules_4_2017 ~~ rules4cov*rules_4_2019
+rules_4_2018 ~~ rules4cov*rules_4_2019
+
+# item 5 all time points
+rules_5_2017 ~~ rules5cov*rules_5_2018
+rules_5_2017 ~~ rules5cov*rules_5_2019
+rules_5_2018 ~~ rules5cov*rules_5_2019
+
+# item 6
+rules_6_2017 ~~ rules6cov*rules_6_2018
+rules_6_2017 ~~ rules6cov*rules_6_2019
+rules_6_2018 ~~ rules6cov*rules_6_2019
+
+'
+```
+
+## Step 2: Configural Models 
+Test if the same construct is being measured across time.  
+NA* enables the intercept to vary freely, if missing, the first factor loading would be constrained to 1. Meanwhile the latent variable variance is later fixed to equal 1.\
+The purpose of fixing the variance to 1 (standardising) in these models isn't to restrict actual variation in your data, but rather to:  
+
+  + Set a scale for your latent variables (they need some form of identification)
+  + Make it easier to test measurement invariance across time points
+  + Allow for meaningful comparisons of factor loadings
+  + Makes it easier to constrain factor loadings in subsequent models
+  
+### 2.1 Conduct problems - ordinal
+#### 2.1.1 Define the configural model syntax
+```{r Conduct problems Configural model definition}
+# Six measurement items
+configural.rules <- 
+  '
+  #rules factor loadings defined
+  rules_17 =~ NA*rules_1_2017 + rules_2_2017 + rules_3_2017 + rules_4_2017 + rules_5_2017 + rules_6_2017 
+  rules_18 =~ NA*rules_1_2018 + rules_2_2018 + rules_3_2018 + rules_4_2018 + rules_5_2018 + rules_6_2018 
+  rules_19 =~ NA*rules_1_2019 + rules_2_2019 + rules_3_2019 + rules_4_2019 + rules_5_2019 + rules_6_2019 
+  
+  # rules variance constrained to 1
+  rules_17 ~~ 1*rules_17 
+  rules_18 ~~ 1*rules_18
+  rules_19 ~~ 1*rules_19
+  '
+
+configural.mod.rules <- paste(configural.rules, errorstructure.rules, sep = '', collapse=NULL)
+
+```
+#### 2.1.2 Fit the model, separately for males and females
+```{r Conduct problems Configural model fit to data}
+
+#Fit model: Females 
+configural.fit.rules.f <- cfa(configural.mod.rules, 
+                              data=g_fem, 
+                              estimator="WLSMV", 
+                              se="robust", 
+                              mimic = "mplus",
+                              parameterization = "theta",
+                              missing="pairwise", 
+                              ordered=TRUE,
+                              std.lv=FALSE) #Not TRUE if manually specifying variance constraints e.g. rules_17 ~~ 1*rules_17 
+
+#Examine model fit
+fitMeasures(configural.fit.rules.f, c("cfi", "tli", "rmsea", "srmr")) 
+
+# Fit model: Males
+configural.fit.rules.m <- cfa(configural.mod.rules, 
+                              data=g_male, 
+                              estimator="WLSMV", 
+                              se="robust", 
+                              mimic = "mplus",
+                              parameterization = "theta",
+                              missing="pairwise", 
+                              ordered=TRUE,
+                              std.lv=FALSE)
+#Examine model fit
+fitMeasures(configural.fit.rules.m, c("cfi", "tli", "rmsea", "srmr")) 
+
+```
+
+## Step 3: Define Metric models  
+Constrained over time/waves. 
+
+Factor loadings: all items from 2017 load onto (=~) a latent factor called construct_2017, similar to the configural model. However, in this model the factor loadings for item 1 at both 2017 and 2018 and 2019 are all labelled item1f meaning that they are constrained to be equal to each other (equal over time).\
+
+### 3.1. Conduct problems - ordinal
+#### 3.1.1  Define the metric model syntax
+```{r Conduct problems Metric model definition}
+
+metric.rules <-
+'
+#rules factor loadings defined
+  rules_17 =~ rules1f*rules_1_2017 + rules2f*rules_2_2017 + rules3f*rules_3_2017 + rules4f*rules_4_2017 + rules5f*rules_5_2017 + rules6f*rules_6_2017 
+  rules_18 =~ rules1f*rules_1_2018 + rules2f*rules_2_2018 + rules3f*rules_3_2018 + rules4f*rules_4_2018 + rules5f*rules_5_2018 + rules6f*rules_6_2018 
+  rules_19 =~ rules1f*rules_1_2019 + rules2f*rules_2_2019 + rules3f*rules_3_2019 + rules4f*rules_4_2019 + rules5f*rules_5_2019 + rules6f*rules_6_2019 
+  
+ # rules variance constrained to 1
+rules_17 ~~ 1*rules_17 
+rules_18 ~~ 1*rules_18
+rules_19 ~~ 1*rules_19
+
+  '
+metric.mod.rules <- paste(metric.rules, errorstructure.rules, sep = ' ', collapse = NULL)
+  
+```
+#### 3.2.2 Fit the model, separately for Females and Males
+```{r Conduct problems Metric model fit to data}
+
+#Fit Model: Females
+metric.fit.rules.f <- cfa(metric.mod.rules, 
+                          data=g_fem, 
+                          estimator="WLSMV", 
+                          se="robust", 
+                          mimic = "mplus",
+                          parameterization = "theta",
+                          missing="pairwise", 
+                          ordered=TRUE,
+                          std.lv=FALSE)
+#Examine model fit
+fitMeasures(metric.fit.rules.f, c("cfi", "tli", "rmsea", "srmr")) 
+
+
+#Fit model: Males
+metric.fit.rules.m <- cfa(metric.mod.rules, 
+                          data=g_male, 
+                          estimator="WLSMV", 
+                          se="robust", 
+                          mimic = "mplus",
+                          parameterization = "theta",
+                          missing="pairwise", 
+                          ordered=TRUE,
+                          std.lv=FALSE)
+#Examine model fit
+fitMeasures(metric.fit.rules.m, c("cfi", "tli", "rmsea", "srmr")) 
+
+```
+
+Examining outputs from the fully constrained metric model indicated that there was significant differences in certain item loading weights over time for females and males, in a sex-specific manner so these were freed (see addition of year _201X to the labels for such items). 
+
+Examining data indicated that for females there were response categories with no responses in them in five and six.
+
+We also need to alter the error structure to reflect this. We will then compare the model fit to the fully constrained metric model in 2.2 and see which is better.
+
+### 3.2.3 Define a partial invariance model
+```{r Conduct problems Metric model partial invariance definition}
+
+metric.modPI.rules.f <-
+'
+#rules factor loadings defined
+  rules_17 =~ rules1f*rules_1_2017 + rules2f*rules_2_2017 + rules3f*rules_3_2017 + rules4f*rules_4_2017 + rules5f_2017*rules_5_2017 + rules6f_2017*rules_6_2017 
+  rules_18 =~ rules1f*rules_1_2018 + rules2f*rules_2_2018 + rules3f*rules_3_2018 + rules4f*rules_4_2018 + rules5f_2018*rules_5_2018 + rules6f_2018*rules_6_2018 
+  rules_19 =~ rules1f*rules_1_2019 + rules2f*rules_2_2019 + rules3f*rules_3_2019 + rules4f*rules_4_2019 + rules5f_2019*rules_5_2019 + rules6f_2019*rules_6_2019 
+  
+ # rules variance constrained to 1
+  rules_17 ~~ 1*rules_17 
+  rules_18 ~~ 1*rules_18
+  rules_19 ~~ 1*rules_19
+
+ # INVARIANT items (1 - 4) - equal residual covariances
+  rules_1_2017 ~~ rules1cov*rules_1_2018
+  rules_1_2017 ~~ rules1cov*rules_1_2019
+  rules_1_2018 ~~ rules1cov*rules_1_2019
+  
+  rules_2_2017 ~~ rules2cov*rules_2_2018
+  rules_2_2017 ~~ rules2cov*rules_2_2019
+  rules_2_2018 ~~ rules2cov*rules_2_2019
+  
+  rules_3_2017 ~~ rules3cov*rules_3_2018
+  rules_3_2017 ~~ rules3cov*rules_3_2019
+  rules_3_2018 ~~ rules3cov*rules_3_2019
+  
+  rules_4_2017 ~~ rules4cov*rules_4_2018
+  rules_4_2017 ~~ rules4cov*rules_4_2019
+  rules_4_2018 ~~ rules4cov*rules_4_2019
+  
+  # NON-INVARIANT items (5, 6) - separate residual covariances for each year 
+  rules_5_2017 ~~ rules5cov_17_18*rules_5_2018
+  rules_5_2017 ~~ rules5cov_17_19*rules_5_2019
+  rules_5_2018 ~~ rules5cov_18_19*rules_5_2019
+  
+  rules_6_2017 ~~ rules6cov_17_18*rules_6_2018
+  rules_6_2017 ~~ rules6cov_17_19*rules_6_2019
+  rules_6_2018 ~~ rules6cov_18_19*rules_6_2019
+
+  '
+
+
+## For males 
+metric.modPI.rules.m <-
+'
+#rules factor loadings defined
+  rules_17 =~ l1*rules_1_2017 + l2_t1*rules_2_2017 + l3_t1*rules_3_2017 + l4_t1*rules_4_2017 + l5*rules_5_2017 + l6*rules_6_2017
+  rules_18 =~ l1*rules_1_2018 + l2_t2*rules_2_2018 + l3_t2*rules_3_2018 + l4_t2*rules_4_2018 + l5*rules_5_2018 + l6*rules_6_2018
+  rules_19 =~ l1*rules_1_2019 + l2_t3*rules_2_2019 + l3_t3*rules_3_2019 + l4_t3*rules_4_2019 + l5*rules_5_2019 + l6*rules_6_2019
+  
+ # rules variance constrained to 1
+rules_17 ~~ 1*rules_17 
+rules_18 ~~ 1*rules_18
+rules_19 ~~ 1*rules_19
+
+ # INVARIANT items (1, 5, 6) - equal residual covariances
+  rules_1_2017 ~~ rules1cov*rules_1_2018
+  rules_1_2017 ~~ rules1cov*rules_1_2019
+  rules_1_2018 ~~ rules1cov*rules_1_2019
+  
+  rules_5_2017 ~~ rules5cov*rules_5_2018
+  rules_5_2017 ~~ rules5cov*rules_5_2019
+  rules_5_2018 ~~ rules5cov*rules_5_2019
+  
+  rules_6_2017 ~~ rules6cov*rules_6_2018
+  rules_6_2017 ~~ rules6cov*rules_6_2019
+  rules_6_2018 ~~ rules6cov*rules_6_2019
+  
+  # NON-INVARIANT items (2, 3, 4) - separate residual covariances
+  rules_2_2017 ~~ rules2cov_17_18*rules_2_2018
+  rules_2_2017 ~~ rules2cov_17_19*rules_2_2019
+  rules_2_2018 ~~ rules2cov_18_19*rules_2_2019
+  
+  rules_3_2017 ~~ rules3cov_17_18*rules_3_2018
+  rules_3_2017 ~~ rules3cov_17_19*rules_3_2019
+  rules_3_2018 ~~ rules3cov_18_19*rules_3_2019
+  
+  rules_4_2017 ~~ rules4cov_17_18*rules_4_2018
+  rules_4_2017 ~~ rules4cov_17_19*rules_4_2019
+  rules_4_2018 ~~ rules4cov_18_19*rules_4_2019
+'
+  
+```
+### 3.2.4 Fit the partial invariance Metric model
+```{r Conduct problems Metric model partial invariance fit to data}
+# Model fit PI: Females
+metric.fit.rules.PI.f <- cfa(metric.modPI.rules.f, 
+                              data=g_fem, 
+                              estimator="WLSMV", 
+                              se="robust", 
+                              mimic = "mplus",
+                              parameterization = "theta",
+                              missing="pairwise", 
+                              ordered=TRUE,
+                              std.lv=FALSE)
+
+# Examine model fit
+fitMeasures(metric.fit.rules.PI.f, c("cfi", "tli", "rmsea", "srmr")) 
+#    cfi | tli   | rmsea | srmr 
+
+# Compare the model fit with ANOVA
+anova(metric.fit.rules.f, metric.fit.rules.PI.f)  
+#                       Df AIC BIC  Chisq Chisq diff Df diff Pr(>Chisq)  
+#metric.rules.PI.fit.f 131         168.55                                
+#metric.rules.fit.f    139         199.11      14.63       8    0.06675 .
+# Model fit not significantly different. Items 5 and 6 have missing responses. Will proceed with the fully metric invariant model. 
+
+
+# Fit model PI: Males
+metric.fit.rules.PI.m <- cfa(metric.modPI.rules.m, 
+                      data=g_male, 
+                      estimator="WLSMV", 
+                      se="robust", 
+                      mimic = "mplus",
+                      parameterization = "theta",
+                      missing="pairwise", 
+                      ordered=TRUE,
+                      std.lv=FALSE)
+
+fitMeasures(metric.fit.rules.PI.m, c("cfi", "tli", "rmsea", "srmr")) 
+
+
+# Compare the model fit with ANOVA
+anova(metric.fit.rules.m, metric.fit.rules.PI.m)
+#                       Df AIC BIC  Chisq Chisq diff Df diff Pr(>Chisq)    
+#metric.rules.PI.fit.m 127         427.26                                  
+#metric.rules.fit.m    139         493.40     45.773      12  7.592e-06 ***
+
+# Model fit significantly improved in the partial invariance model for Males - will proceed with this model. 
+```
+
+
+## Step 4: Define Scalar models 
+Test if the scaling of responses is consistent. To constrain the intercepts for ordinal (rather than continuous) variables, this requires specifying constraints within the model.  
+
+
+We build upon the metric model specification and add the formula to force the intercepts to be equal for each survey question across years. 
+
+In practical terms we are saying that for any given question (*e.g.*, in the depressive symptom scale "You were sad or had little interest in doing things") that the responses would be the same (invariant) across all years (*e.g.*, respondents would consistently select option 1 "Never" across years). 
+
+It is easier to do this for continuous responses in the model definition or during fitting, but for ordinal responses it needs to be manually specified. 
+
+
+### 4.1 Conduct problems - ordinal 
+
+Note that as we are building on the metric model, and we ran a partial invariance model for Males to improve model fit, we will use that for scalar examination also. 
+
+In Females, there were no responses in some response categories in questions: \ 
+
++ five ("I ran away from home", none responding level 3 = Quite often or often, 4 = Almost always or always) and 
+
++ six ("I got into trouble for lying and stealing", no responses in level 4)   
+
+As we cannot constrain the intercepts of missing values, we need to modify and exclude those from the model. 
+
+We must use the partial invariant model we created (even though we concluded that it was not significantly different from the fully invariant model), as we cannot assume for testing scalar fit that all items can be constrained equally over years. Therefore we create separate models for both Males and Females.
+
+#### 4.1.1 Define the scalar model - Female
+```{r Conduct problems, Scalar model - partial invariance for Females due to missing values}
+
+scalar.rules.f <- '
+  # Factor loadings constrained (same as metric model)
+  rules_17 =~ l1*rules_1_2017 + l2*rules_2_2017 + l3*rules_3_2017 + l4*rules_4_2017 + l5_2017*rules_5_2017 + l6_2017*rules_6_2017
+  rules_18 =~ l1*rules_1_2018 + l2*rules_2_2018 + l3*rules_3_2018 + l4*rules_4_2018 + l5_2018*rules_5_2018 + l6_2018*rules_6_2018
+  rules_19 =~ l1*rules_1_2019 + l2*rules_2_2019 + l3*rules_3_2019 + l4*rules_4_2019 + l5_2019*rules_5_2019 + l6_2019*rules_6_2019
+
+  # Factor variances fixed to 1
+  rules_17 ~~ 1*rules_17 
+  rules_18 ~~ 1*rules_18
+  rules_19 ~~ 1*rules_19
+  
+  # Threshold constraints (assuming 5-point scale with 4 thresholds per item - we do n-1 (4-1 = 3))
+  # For item 1
+  rules_1_2017 | t1_1*t1 + t1_2*t2 + t1_3*t3
+  rules_1_2018 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  rules_1_2019 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  
+  # For item 2 
+  rules_2_2017 | t2_1*t1 + t2_2*t2 + t2_3*t3
+  rules_2_2018 | t2_1*t1 + t2_2*t2 + t2_3*t3 
+  rules_2_2019 | t2_1*t1 + t2_2*t2 + t2_3*t3 
+  
+  # For item 3 
+  rules_3_2017 | t3_1*t1 + t3_2*t2 + t3_3*t3
+  rules_3_2018 | t3_1*t1 + t3_2*t2 + t3_3*t3 
+  rules_3_2019 | t3_1*t1 + t3_2*t2 + t3_3*t3 
+  
+  # For item 4
+  rules_4_2017 | t4_1*t1 + t4_2*t2 + t4_3*t3
+  rules_4_2018 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+  rules_4_2019 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+  
+  # For item 5 
+  rules_5_2017 | t5_1_2017*t1 
+  rules_5_2018 | t5_1_2018*t1 + t5_2_2018*t2 + t5_3_2018*t3 
+  rules_5_2019 | t5_1_2019*t1 + t5_2_2019*t2 + t5_3_2019*t3 
+  
+  # For item 6 
+  rules_6_2017 | t6_1_2017*t1 + t6_2_2017*t2
+  rules_6_2018 | t6_1_2018*t1 + t6_2_2018*t2 + t6_3_2018*t3 
+  rules_6_2019 | t6_1_2019*t1 + t6_2_2019*t2 + t6_3_2019*t3 
+
+  # INVARIANT items (1, 5, 6) - equal residual covariances
+  rules_1_2017 ~~ rules1cov*rules_1_2018
+  rules_1_2017 ~~ rules1cov*rules_1_2019
+  rules_1_2018 ~~ rules1cov*rules_1_2019
+  
+  rules_2_2017 ~~ rules2cov*rules_2_2018
+  rules_2_2017 ~~ rules2cov*rules_2_2019
+  rules_2_2018 ~~ rules2cov*rules_2_2019
+  
+  rules_3_2017 ~~ rules3cov*rules_3_2018
+  rules_3_2017 ~~ rules3cov*rules_3_2019
+  rules_3_2018 ~~ rules3cov*rules_3_2019
+  
+  rules_4_2017 ~~ rules4cov*rules_4_2018
+  rules_4_2017 ~~ rules4cov*rules_4_2019
+  rules_4_2018 ~~ rules4cov*rules_4_2019
+  
+  # NON-INVARIANT items (2, 3, 4) - separate residual covariances
+  rules_5_2017 ~~ rules5cov_17_18*rules_5_2018
+  rules_5_2017 ~~ rules5cov_17_19*rules_5_2019
+  rules_5_2018 ~~ rules5cov_18_19*rules_5_2019
+  
+  rules_6_2017 ~~ rules6cov_17_18*rules_6_2018
+  rules_6_2017 ~~ rules6cov_17_19*rules_6_2019
+  rules_6_2018 ~~ rules6cov_18_19*rules_6_2019
+'
+```
+#### 4.1.2 Define the scalar model - Male
+```{r Conduct problems, Scalar model - partial invariance for Males}
+scalar.rules.m <- '
+  # Factor loadings constrained (same as metric model)
+  rules_17 =~ l1*rules_1_2017 + l2_t1*rules_2_2017 + l3_t1*rules_3_2017 + l4*rules_4_2017 + l5*rules_5_2017 + l6*rules_6_2017
+  rules_18 =~ l1*rules_1_2018 + l2_t2*rules_2_2018 + l3_t2*rules_3_2018 + l4*rules_4_2018 + l5*rules_5_2018 + l6*rules_6_2018
+  rules_19 =~ l1*rules_1_2019 + l2_t3*rules_2_2019 + l3_t3*rules_3_2019 + l4*rules_4_2019 + l5*rules_5_2019 + l6*rules_6_2019
+  
+  # Factor variances fixed to 1
+  rules_17 ~~ 1*rules_17 
+  rules_18 ~~ 1*rules_18
+  rules_19 ~~ 1*rules_19
+  
+  # Threshold constraints (assuming 5-point scale with 4 thresholds per item)
+  # For item 1
+  rules_1_2017 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  rules_1_2018 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  rules_1_2019 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  
+  # For item 4
+  rules_4_2017 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+  rules_4_2018 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+  rules_4_2019 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+   
+    # For item 5 
+  rules_5_2017 | t5_1*t1 + t5_2*t2 + t5_3*t3
+  rules_5_2018 | t5_1*t1 + t5_2*t2 + t5_3*t3 
+  rules_5_2019 | t5_1*t1 + t5_2*t2 + t5_3*t3 
+  
+  # For item 6 
+  rules_6_2017 | t6_1*t1 + t6_2*t2 + t6_3*t3
+  rules_6_2018 | t6_1*t1 + t6_2*t2 + t6_3*t3 
+  rules_6_2019 | t6_1*t1 + t6_2*t2 + t6_3*t3 
+  
+ # Items with freed thresholds (items 2 and 3)
+  # Item 2 - different thresholds for each time point
+  rules_2_2017 | t2_1_t1*t1 + t2_2_t1*t2 + t2_3_t1*t3
+  rules_2_2018 | t2_1_t2*t1 + t2_2_t2*t2 + t2_3_t2*t3
+  rules_2_2019 | t2_1_t3*t1 + t2_2_t3*t2 + t2_3_t3*t3
+  
+  # Item 3 - different thresholds for each time point
+  rules_3_2017 | t3_1_t1*t1 + t3_2_t1*t2 + t3_3_t1*t3
+  rules_3_2018 | t3_1_t2*t1 + t3_2_t2*t2 + t3_3_t2*t3
+  rules_3_2019 | t3_1_t3*t1 + t3_2_t3*t2 + t3_3_t3*t3
+ 
+ # INVARIANT items (1, 5, 6) - equal residual covariances
+  rules_1_2017 ~~ rules1cov*rules_1_2018
+  rules_1_2017 ~~ rules1cov*rules_1_2019
+  rules_1_2018 ~~ rules1cov*rules_1_2019
+  
+  rules_5_2017 ~~ rules5cov*rules_5_2018
+  rules_5_2017 ~~ rules5cov*rules_5_2019
+  rules_5_2018 ~~ rules5cov*rules_5_2019
+  
+  rules_6_2017 ~~ rules6cov*rules_6_2018
+  rules_6_2017 ~~ rules6cov*rules_6_2019
+  rules_6_2018 ~~ rules6cov*rules_6_2019
+  
+  # NON-INVARIANT items (2, 3, 4) - separate residual covariances
+  rules_2_2017 ~~ rules2cov_17_18*rules_2_2018
+  rules_2_2017 ~~ rules2cov_17_19*rules_2_2019
+  rules_2_2018 ~~ rules2cov_18_19*rules_2_2019
+  
+  rules_3_2017 ~~ rules3cov_17_18*rules_3_2018
+  rules_3_2017 ~~ rules3cov_17_19*rules_3_2019
+  rules_3_2018 ~~ rules3cov_18_19*rules_3_2019
+  
+  rules_4_2017 ~~ rules4cov_17_18*rules_4_2018
+  rules_4_2017 ~~ rules4cov_17_19*rules_4_2019
+  rules_4_2018 ~~ rules4cov_18_19*rules_4_2019
+'
+
+
+```
+#### 4.1.3 Fit the models, separately for Males and Females 
+```{r Conduct problems, Scalar model - fit to data}
+#Model fit: Females
+scalar.fit.rules.f <- cfa(scalar.rules.f, 
+                      data=g_fem, 
+                      estimator="WLSMV", 
+                      se="robust", 
+                      mimic = "mplus",
+                      parameterization = "theta",
+                      missing="pairwise", 
+                      ordered=TRUE,
+                      std.lv=FALSE)
+
+#Examine model fit
+fitMeasures(scalar.fit.rules.f, c("cfi", "tli", "rmsea", "srmr")) 
+
+
+#Model fit: Males
+scalar.fit.rules.m <- cfa(scalar.rules.m, 
+                          data=g_male, 
+                          estimator="WLSMV", 
+                          se="robust", 
+                          mimic = "mplus",
+                          parameterization = "theta",
+                          missing="pairwise", 
+                          ordered=TRUE,
+                          std.lv=FALSE)
+
+#Examine model fit
+fitMeasures(scalar.fit.rules.m, c("cfi", "tli", "rmsea", "srmr")) 
+
+```
+
+
+## Step 5: Residual models 
+
+"We now move on to apply the most rigorous set of constraints in our residual model. In this model, in addition to the constraints applied to our scalar model, we constrain the residual error of each factor to equality across waves. Once again, we do this by applying a single label to groups of items we wish to fix (e.g. `outcome_1_T1 ~~ res1*outcome_1_T1` is now equal to the same at all other time points for the same measure `outcome_1_T2 ~~ res1*outcome_1_T2` as indicated by the same label res1). In the syntax, this looks like what we did earlier with the covariances; however, this time each variable is paired with itself. Since SEM works with variance covariance matrices, and the variances are on the diagonal, it makes sense in lavaan to refer to residual variances in this way."
+
+Note that the strictness of these results in nearly all models failing to converge. 
+
+
+### 5.1 Conduct problems - ordinal
+#### 5.1.1 Define the residual model - females
+```{r Conduct problems, Residual model definition - Females}
+
+residual.rules.f <-
+'
+  # Factor loadings constrained (same as metric model)
+  rules_17 =~ l1*rules_1_2017 + l2*rules_2_2017 + l3*rules_3_2017 + l4*rules_4_2017 + l5_2017*rules_5_2017 + l6_2017*rules_6_2017
+  rules_18 =~ l1*rules_1_2018 + l2*rules_2_2018 + l3*rules_3_2018 + l4*rules_4_2018 + l5_2018*rules_5_2018 + l6_2018*rules_6_2018
+  rules_19 =~ l1*rules_1_2019 + l2*rules_2_2019 + l3*rules_3_2019 + l4*rules_4_2019 + l5_2019*rules_5_2019 + l6_2019*rules_6_2019
+  
+  # Factor variances fixed to 1
+  rules_17 ~~ 1*rules_17 
+  rules_18 ~~ 1*rules_18
+  rules_19 ~~ 1*rules_19
+  
+  # Threshold constraints
+  # For item 1
+  rules_1_2017 | t1_1*t1 + t1_2*t2 + t1_3*t3
+  rules_1_2018 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  rules_1_2019 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  
+  # For item 2 
+  rules_2_2017 | t2_1*t1 + t2_2*t2 + t2_3*t3
+  rules_2_2018 | t2_1*t1 + t2_2*t2 + t2_3*t3 
+  rules_2_2019 | t2_1*t1 + t2_2*t2 + t2_3*t3 
+  
+  # For item 3 
+  rules_3_2017 | t3_1*t1 + t3_2*t2 + t3_3*t3
+  rules_3_2018 | t3_1*t1 + t3_2*t2 + t3_3*t3 
+  rules_3_2019 | t3_1*t1 + t3_2*t2 + t3_3*t3 
+  
+  # For item 4
+  rules_4_2017 | t4_1*t1 + t4_2*t2 + t4_3*t3
+  rules_4_2018 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+  rules_4_2019 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+  
+  # For item 5 
+  rules_5_2017 | t5_1_2017*t1 
+  rules_5_2018 | t5_1_2018*t1 + t5_2_2018*t2 + t5_3_2018*t3 
+  rules_5_2019 | t5_1_2019*t1 + t5_2_2019*t2 + t5_3_2019*t3 
+  
+  # For item 6 
+  rules_6_2017 | t6_1_2017*t1 + t6_2_2017*t2
+  rules_6_2018 | t6_1_2018*t1 + t6_2_2018*t2 + t6_3_2018*t3 
+  rules_6_2019 | t6_1_2019*t1 + t6_2_2019*t2 + t6_3_2019*t3 
+  
+   # Residual variance constraints
+  rules_1_2017 ~~ rv1*rules_1_2017
+  rules_1_2018 ~~ rv1*rules_1_2018
+  rules_1_2019 ~~ rv1*rules_1_2019
+  
+  rules_2_2017 ~~ rv2*rules_2_2017
+  rules_2_2018 ~~ rv2*rules_2_2018
+  rules_2_2019 ~~ rv2*rules_2_2019
+  
+  rules_3_2017 ~~ rv3*rules_3_2017
+  rules_3_2018 ~~ rv3*rules_3_2018
+  rules_3_2019 ~~ rv3*rules_3_2019
+  
+  rules_4_2017 ~~ rv4*rules_4_2017
+  rules_4_2018 ~~ rv4*rules_4_2018
+  rules_4_2019 ~~ rv4*rules_4_2019
+  
+  rules_5_2017 ~~ rv5*rules_5_2017
+  rules_5_2018 ~~ rv5*rules_5_2018
+  rules_5_2019 ~~ rv5*rules_5_2019
+  
+  rules_6_2017 ~~ rv6*rules_6_2017
+  rules_6_2018 ~~ rv6*rules_6_2018
+  rules_6_2019 ~~ rv6*rules_6_2019
+'
+  
+```
+#### 5.1.2 Define the residual model - males
+```{r Conduct problems, Residual model definition - Males}
+  
+residual.rules.m <- '
+  # Factor loadings constrained (same as metric model)
+  rules_17 =~ l1*rules_1_2017 + l2_t1*rules_2_2017 + l3_t1*rules_3_2017 + l4*rules_4_2017 + l5*rules_5_2017 + l6*rules_6_2017
+  rules_18 =~ l1*rules_1_2018 + l2_t2*rules_2_2018 + l3_t2*rules_3_2018 + l4*rules_4_2018 + l5*rules_5_2018 + l6*rules_6_2018
+  rules_19 =~ l1*rules_1_2019 + l2_t3*rules_2_2019 + l3_t3*rules_3_2019 + l4*rules_4_2019 + l5*rules_5_2019 + l6*rules_6_2019
+  
+  # Factor variances fixed to 1
+  rules_17 ~~ 1*rules_17 
+  rules_18 ~~ 1*rules_18
+  rules_19 ~~ 1*rules_19
+  
+  # Threshold constraints (assuming 5-point scale with 4 thresholds per item)
+  # For item 1
+  rules_1_2017 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  rules_1_2018 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  rules_1_2019 | t1_1*t1 + t1_2*t2 + t1_3*t3 
+  
+  # For item 4
+  rules_4_2017 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+  rules_4_2018 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+  rules_4_2019 | t4_1*t1 + t4_2*t2 + t4_3*t3 
+   
+    # For item 5 
+  rules_5_2017 | t5_1*t1 + t5_2*t2 + t5_3*t3
+  rules_5_2018 | t5_1*t1 + t5_2*t2 + t5_3*t3 
+  rules_5_2019 | t5_1*t1 + t5_2*t2 + t5_3*t3 
+  
+  # For item 6 
+  rules_6_2017 | t6_1*t1 + t6_2*t2 + t6_3*t3
+  rules_6_2018 | t6_1*t1 + t6_2*t2 + t6_3*t3 
+  rules_6_2019 | t6_1*t1 + t6_2*t2 + t6_3*t3 
+  
+ # Items with freed thresholds (items 2 and 3)
+  # Item 2 - different thresholds for each time point
+  rules_2_2017 | t2_1_t1*t1 + t2_2_t1*t2 + t2_3_t1*t3
+  rules_2_2018 | t2_1_t2*t1 + t2_2_t2*t2 + t2_3_t2*t3
+  rules_2_2019 | t2_1_t3*t1 + t2_2_t3*t2 + t2_3_t3*t3
+  
+  # Item 3 - different thresholds for each time point
+  rules_3_2017 | t3_1_t1*t1 + t3_2_t1*t2 + t3_3_t1*t3
+  rules_3_2018 | t3_1_t2*t1 + t3_2_t2*t2 + t3_3_t2*t3
+  rules_3_2019 | t3_1_t3*t1 + t3_2_t3*t2 + t3_3_t3*t3
+
+   # Residual variance constraints
+  rules_1_2017 ~~ rv1*rules_1_2017
+  rules_1_2018 ~~ rv1*rules_1_2018
+  rules_1_2019 ~~ rv1*rules_1_2019
+  
+  rules_2_2017 ~~ rv2*rules_2_2017
+  rules_2_2018 ~~ rv2*rules_2_2018
+  rules_2_2019 ~~ rv2*rules_2_2019
+  
+  rules_3_2017 ~~ rv3*rules_3_2017
+  rules_3_2018 ~~ rv3*rules_3_2018
+  rules_3_2019 ~~ rv3*rules_3_2019
+  
+  rules_4_2017 ~~ rv4*rules_4_2017
+  rules_4_2018 ~~ rv4*rules_4_2018
+  rules_4_2019 ~~ rv4*rules_4_2019
+  
+  rules_5_2017 ~~ rv5*rules_5_2017
+  rules_5_2018 ~~ rv5*rules_5_2018
+  rules_5_2019 ~~ rv5*rules_5_2019
+  
+  rules_6_2017 ~~ rv6*rules_6_2017
+  rules_6_2018 ~~ rv6*rules_6_2018
+  rules_6_2019 ~~ rv6*rules_6_2019
+
+'
+```
+#### 5.2.2 Fit the model, separately for Males and Females 
+```{r Conduct problems, Residual model fit to data}
+
+#Model fit: Females 
+residual.fit.rules.f <- cfa(residual.rules.f,
+      					            data = g_fem,
+      					            estimator="WLSMV",
+      					            se="robust", 
+                            mimic = "mplus",
+                            parameterization = "theta",
+                            missing="pairwise", 
+                            ordered=TRUE,
+                            std.lv=FALSE)
+#Negative co-var matrix                      
+#Examine model fit
+fitMeasures(residual.fit.rules.f, c("cfi", "tli", "rmsea", "srmr")) 
+
+
+#Model fit: Males
+residual.fit.rules.m <- cfa(residual.rules.m,
+      					            data = g_male,
+      					            estimator="WLSMV",
+      					            se="robust", 
+                            mimic = "mplus",
+                            parameterization = "theta",
+                            missing="pairwise", 
+                            ordered=TRUE,
+                            std.lv=FALSE)
+
+#Examine model fit (not to be trusted, model convergence issues)
+fitMeasures(residual.fit.rules.m, c("cfi", "tli", "rmsea", "srmr"))
+
+```
+
+## Step 6: Compare measurement invariance models 
+### 6.1. Create a function to extract the relevant fit statistics
+```{r Function to extract fit statistics of interest}
+
+# For scaled versions
+extract_fit_stats <- function(model, measures = c("cfi", "cfi.scaled","tli", "tli.scaled","rmsea", "rmsea.scaled", "srmr", "chisq", "chisq.scaled", "df")) {
+  fit_stats <- inspect(model, 'fit.measures')
+  return(fit_stats[measures])
+}
+
+```
+### 6.2. Extract fit statistics for models
+```{r Define the model list and extract fit stats}
+
+# Make a list of all the models to extract fit from
+MI_models <- list(
+  # Females
+  configural.fit.rules.f, metric.fit.rules.PI.f, scalar.fit.rules.f, residual.fit.rules.f,
+  # Males  
+  configural.fit.rules.m, metric.fit.rules.PI.m, scalar.fit.rules.m, residual.fit.rules.m
+)
+
+# Extract fit statistics (ugly table, no labels)
+fit_stats <- as.data.frame(do.call(rbind, lapply(MI_models, extract_fit_stats)))
+
+```
+### 6.3. Print table to nicer format (Table S3)
+```{r Create a pretty formatted table with flexplot}
+# Define the grouping variables for the table 
+MI_model_structure <- data.frame(
+  Sex = rep(c("Females", "Males"), each = 4),
+  Outcome = rep("Conduct Problems", 2),
+  Model = rep(c("Configural", "Metric", "Scalar", "Residual**"), 2),
+  stringsAsFactors = FALSE
+)
+
+# This enables the scaled results to be printed within the same cell, in parentheses and also rounds the numbers to three decimal places
+MI_fit_df <- MI_model_structure %>%
+  mutate(
+    CFI = sprintf("%.3f (%.3f)", 
+                  fit_stats$cfi, 
+                  fit_stats$cfi.scaled),
+    TLI = sprintf("%.3f (%.3f)", 
+                  fit_stats$tli, 
+                  fit_stats$tli.scaled),
+    RMSEA = sprintf("%.3f (%.3f)", 
+                    fit_stats$rmsea, 
+                    fit_stats$rmsea.scaled),
+    `Chi-squared` = sprintf("%.1f (%.1f)", 
+                            fit_stats$chisq, 
+                            fit_stats$chisq.scaled),
+    df = fit_stats$df
+  )
+
+
+PrettyFitTable <- MI_fit_df %>%
+  flextable() %>%
+  set_header_labels(
+    Outcome = "Outcome",
+    Sex = "Sex", 
+    Model = "Invariance model",
+    CFI = "CFI (scaled)",
+    TLI = "TLI (scaled)",
+    RMSEA = "RMSEA (scaled)",
+    `Chi-squared` = "Chi-squared (scaled)",
+    df = "df"
+  ) %>%
+  # Merge cells for Outcome grouping
+  merge_v(j = c( "Outcome","Sex")) %>%
+  # Style the table
+  theme_vanilla() %>%
+  bold(j = "Outcome") %>%
+  align(j = c("CFI", "TLI", "RMSEA", "Chi-squared", "df"), align = "center") %>%
+  valign(j = c("Outcome","Sex"), valign = "top") %>%
+  autofit()
+
+
+#Behold your lovely table
+PrettyFitTable
+
+```
+
+
+
